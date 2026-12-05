@@ -1,0 +1,14 @@
+/target
+*.dxf
+!examples/*.dxf
+*.svg
+!examples/*.svg
+*.png
+!examples/*.png
+.DS_Store
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
