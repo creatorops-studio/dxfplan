@@ -1,4 +1,4 @@
-# SEO page content — dxfplan (for https://creatorops-studio.pages.dev/products/dxfplan)
+# SEO page content — dxfplan (for https://creatorops-studio.com/products/dxfplan)
 # Prepared by the free-round builder. The SEO team adds this page to the
 # website AFTER the repo is live. Do not publish before the repo exists.
 
@@ -7,7 +7,7 @@
 - Title: dxfplan — Free Open-Source 2D Floorplan Generator CLI for AI Agents | CreatorOps Studio
 - Meta description: Turn one JSON spec into a valid DXF 2D floorplan — walls, doors, windows, rooms and dimensions, validated before writing — with a free offline Rust CLI. MCP server for Claude Code, Cursor & Codex. No cloud, no API key. MIT licensed.
 - Keywords: dxf generator, floorplan generator cli, 2d floorplan dxf, autocad floorplan ai, dxf floorplan rust, mcp floorplan, claude code dxf, floorplan svg png cli
-- Canonical: https://creatorops-studio.pages.dev/products/dxfplan
+- Canonical: https://creatorops-studio.com/products/dxfplan
 - Repo: https://github.com/creatorops-studio/dxfplan
 
 ## JSON-LD (SoftwareApplication)
@@ -21,7 +21,7 @@
   "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
   "license": "https://opensource.org/licenses/MIT",
   "programmingLanguage": "Rust",
-  "url": "https://creatorops-studio.pages.dev/products/dxfplan",
+  "url": "https://creatorops-studio.com/products/dxfplan",
   "downloadUrl": "https://github.com/creatorops-studio/dxfplan",
   "softwareVersion": "0.1.0",
   "description": "Free open-source 2D floorplan generator CLI for AI agents — valid DXF R12 floorplans from one JSON spec, offline, in Rust. MCP server included."

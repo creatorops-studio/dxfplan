@@ -10,7 +10,7 @@ dxfplan is a free, open-source, fully offline Rust CLI that generates **2D floor
 
 > **What dxfplan is NOT.** This is a **draft, visualisation and validation tool for 2D floorplans**. It is NOT a substitute for CAD software or a licensed architect. Its output is NOT construction-ready, permit-ready, architect-grade, and it makes NO claim about building-code compliance. It reads and writes **DXF only** — never DWG (a proprietary format). Always have a qualified professional review any plan before building anything.
 
-Product page: https://creatorops-studio.pages.dev/products/dxfplan/
+Product page: https://creatorops-studio.com/products/dxfplan/
 
 ## Install
 
