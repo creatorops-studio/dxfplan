@@ -22,7 +22,7 @@ Or download the Linux x86_64 binary from the [v0.1.0 release](https://github.com
 
 Requires no network, no API key, no account. The binary is a single static executable.
 
-## Quickstart
+## Quickstart (1 minute)
 
 ```sh
 # 1. Get a template plan (studio, two-bed, office)
