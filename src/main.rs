@@ -169,6 +169,24 @@ fn main() {
                 Ok(p) => p,
                 Err(code) => std::process::exit(code),
             };
+            // Preflight the complete set before any output (including stdout).
+            let paths: Vec<_> = [output.as_deref(), svg.as_deref(), png.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            for (i, path) in paths.iter().enumerate() {
+                if util::same_file(path, &plan) {
+                    eprintln!(
+                        "dxfplan: refusing to overwrite the input: {}",
+                        path.display()
+                    );
+                    std::process::exit(1);
+                }
+                if paths[..i].iter().any(|prior| util::same_file(prior, path)) {
+                    eprintln!("dxfplan: output paths must be distinct: {}", path.display());
+                    std::process::exit(1);
+                }
+            }
             let dxf = match dxf::write_dxf(&p) {
                 Ok(d) => d,
                 Err(e) => {
@@ -186,36 +204,31 @@ fn main() {
                 }
                 None => print!("{dxf}"),
             }
-            if let Some(svg_path) = &svg {
+            // Both preview formats use the same SVG scene.
+            let preview = if svg.is_some() || png.is_some() {
                 match svg::render_svg(&p) {
-                    Ok(text) => {
-                        if let Err(e) =
-                            util::write_output_file(svg_path, Some(&plan), text.as_bytes())
-                        {
-                            eprintln!("dxfplan: {e}");
-                            std::process::exit(1);
-                        }
-                        eprintln!(
-                            "dxfplan: wrote {} ({} bytes)",
-                            svg_path.display(),
-                            text.len()
-                        );
-                    }
+                    Ok(text) => text,
                     Err(e) => {
                         eprintln!("dxfplan: {e}");
                         std::process::exit(1);
                     }
                 }
+            } else {
+                String::new()
+            };
+            if let Some(svg_path) = &svg {
+                if let Err(e) = util::write_output_file(svg_path, Some(&plan), preview.as_bytes()) {
+                    eprintln!("dxfplan: {e}");
+                    std::process::exit(1);
+                }
+                eprintln!(
+                    "dxfplan: wrote {} ({} bytes)",
+                    svg_path.display(),
+                    preview.len()
+                );
             }
             if let Some(png_path) = &png {
-                let svg_text = match svg::render_svg(&p) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        eprintln!("dxfplan: {e}");
-                        std::process::exit(1)
-                    }
-                };
-                match png::render_png(&svg_text) {
+                match png::render_png(&preview) {
                     Ok(bytes) => {
                         if let Err(e) = util::write_output_file(png_path, Some(&plan), &bytes) {
                             eprintln!("dxfplan: {e}");

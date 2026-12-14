@@ -29,6 +29,26 @@ pub enum Units {
 }
 
 impl Units {
+    /// Physical millimetres per drawing unit (model space).
+    pub fn mm_per_unit(self) -> f64 {
+        match self {
+            Units::Mm => 1.0,
+            Units::M => 1000.0,
+            Units::Ft => 304.8,
+            Units::In => 25.4,
+        }
+    }
+
+    /// Annotation constants are defined in mm, not in the active drawing units.
+    pub fn annotation_size(self, mm: f64) -> f64 {
+        mm / self.mm_per_unit()
+    }
+
+    pub fn room_text_height(self, room: &Room) -> f64 {
+        let size = room.w.min(room.h) / 10.0;
+        size.clamp(self.annotation_size(120.0), self.annotation_size(350.0))
+    }
+
     /// DXF `$INSUNITS` group-code value (R12).
     pub fn insunits(self) -> i64 {
         match self {
@@ -574,5 +594,44 @@ mod tests {
         let plan = two_bed_plan();
         // Bounds cover rooms, walls and the measured dimension points.
         assert_eq!(plan.bounds(), Some((0.0, 0.0, 8500.0, 4000.0)));
+    }
+}
+
+#[cfg(test)]
+mod annotation_tests {
+    use super::*;
+
+    #[test]
+    fn room_annotations_have_the_same_physical_height_in_each_unit() {
+        for (units, mm) in [
+            (Units::Mm, 1.),
+            (Units::M, 1000.),
+            (Units::Ft, 304.8),
+            (Units::In, 25.4),
+        ] {
+            for (side, expected) in [(700., 120.), (3200., 320.), (5200., 350.)] {
+                let room = Room {
+                    name: "Room".into(),
+                    x: 0.,
+                    y: 0.,
+                    w: side / mm,
+                    h: side / mm,
+                };
+                assert!((units.room_text_height(&room) * mm - expected).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn metre_plan_has_scaled_preview_and_dimension_marks() {
+        let p:Plan=serde_json::from_str(r#"{"name":"Test","units":"m","rooms":[{"name":"Room A","x":0,"y":0,"w":3.2,"h":4.1}],"dimensions":[{"x1":0,"x2":3.2,"y1":0,"y2":0,"offset":0.4}]}"#).unwrap();
+        let svg = crate::svg::render_svg(&p).unwrap();
+        assert!(svg.contains(r#"viewBox="-0.6 0 4.4 5.3" width="4400" height="5300""#));
+        assert!(svg.contains(r#"font-size="0.32""#));
+        assert!(svg.contains(r#"font-size="0.18""#));
+        assert!(svg.contains(r#"stroke-width="0.008""#));
+        let dxf = crate::dxf::write_dxf(&p).unwrap();
+        assert!(dxf.contains("\n 40\n0.32\n"));
+        assert!(dxf.contains("\n 40\n0.18\n"));
     }
 }

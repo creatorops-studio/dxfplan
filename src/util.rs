@@ -146,22 +146,7 @@ fn same_file_inner(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     match (std::fs::metadata(a), std::fs::metadata(b)) {
         (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
-        _ => {
-            // One of them does not exist yet: compare canonical parents.
-            let (pa, pb) = (a.parent(), b.parent());
-            match (pa, pb) {
-                (Some(pa), Some(pb)) => {
-                    let (ca, cb) = (std::fs::canonicalize(pa), std::fs::canonicalize(pb));
-                    match (ca, cb) {
-                        (Ok(ca), Ok(cb)) => {
-                            ca == cb && a.file_name() == b.file_name() && a.file_name().is_some()
-                        }
-                        _ => false,
-                    }
-                }
-                _ => false,
-            }
-        }
+        _ => same_destination(a, b),
     }
 }
 
@@ -169,22 +154,27 @@ fn same_file_inner(a: &Path, b: &Path) -> bool {
 fn same_file_inner(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(ca), Ok(cb)) => ca == cb,
-        _ => {
-            let (pa, pb) = (a.parent(), b.parent());
-            match (pa, pb) {
-                (Some(pa), Some(pb)) => {
-                    let (ca, cb) = (std::fs::canonicalize(pa), std::fs::canonicalize(pb));
-                    match (ca, cb) {
-                        (Ok(ca), Ok(cb)) => {
-                            ca == cb && a.file_name() == b.file_name() && a.file_name().is_some()
-                        }
-                        _ => false,
-                    }
-                }
-                _ => false,
-            }
-        }
+        _ => same_destination(a, b),
     }
+}
+
+// An output may not exist yet. For a bare filename, Path::parent returns
+// an empty path; resolve that parent as "." before comparing with ./name.
+fn same_destination(a: &Path, b: &Path) -> bool {
+    fn parent(path: &Path) -> Option<std::path::PathBuf> {
+        let p = path.parent()?;
+        std::fs::canonicalize(if p.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            p
+        })
+        .ok()
+    }
+    if a == b {
+        return true;
+    }
+    matches!((parent(a), parent(b)), (Some(pa), Some(pb)) if pa == pb
+        && a.file_name().is_some() && a.file_name() == b.file_name())
 }
 
 /// Read a whole file as UTF-8 text, refusing files larger than `max_bytes`.

@@ -124,6 +124,7 @@ fn invalid_plan_is_refused_with_exit_2_and_no_output() {
     assert!(!dxf.exists(), "invalid plan must not produce output");
 }
 
+#[cfg(unix)]
 #[test]
 fn build_refuses_symlinked_output() {
     let dir = tmpdir("symlink-out");
@@ -132,7 +133,6 @@ fn build_refuses_symlinked_output() {
     let victim = dir.join("victim.txt");
     std::fs::write(&victim, b"VICTIM-CONTENT-DO-NOT-DELETE").unwrap();
     let link = dir.join("outlink.dxf");
-    #[cfg(unix)]
     std::os::unix::fs::symlink(&victim, &link).unwrap();
     let out = Command::new(bin())
         .args([
@@ -248,4 +248,49 @@ fn mcp_serves_initialize_and_tools_list() {
     assert!(text.contains("dxfplan_build"));
     assert!(text.contains("dxfplan_validate"));
     assert!(text.contains("dxfplan_benchmark"));
+}
+
+#[test]
+fn duplicate_preview_destination_refused_before_writing_dxf() {
+    let dir = tmpdir("same-preview");
+    std::fs::write(dir.join("plan.json"), sample_plan()).unwrap();
+    let out = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "build",
+            "plan.json",
+            "-o",
+            "out.dxf",
+            "--svg",
+            "preview",
+            "--png",
+            "./preview",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("distinct"));
+    assert!(!dir.join("out.dxf").exists() && !dir.join("preview").exists());
+}
+
+#[test]
+fn conflicting_input_preview_does_not_overwrite_existing_dxf() {
+    let dir = tmpdir("input-preview");
+    let original = sample_plan();
+    std::fs::write(dir.join("plan.json"), &original).unwrap();
+    std::fs::write(dir.join("out.dxf"), "previous").unwrap();
+    let out = Command::new(bin())
+        .current_dir(&dir)
+        .args(["build", "plan.json", "-o", "out.dxf", "--png", "plan.json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("plan.json")).unwrap(),
+        original
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("out.dxf")).unwrap(),
+        "previous"
+    );
 }

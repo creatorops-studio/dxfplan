@@ -17,6 +17,6 @@ version, and steps to reproduce. We will acknowledge within 5 business days.
   the terminal.
 - The MCP server runs over stdio with your privileges; see the trust
   boundary note in the README's MCP section.
-- Audit history: `~/workspace/security-audits/dxfplan/run-1/` (5 confirmed
+- Audit history: internal review (location omitted) (5 confirmed
   findings, all fixed before the v0.1.0 release; 5 needs_validation items
   open).

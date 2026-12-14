@@ -344,7 +344,7 @@ pub fn write_dxf(plan: &Plan) -> Result<String, String> {
         }
         let cx = room.x + room.w / 2.0;
         let cy = room.y + room.h / 2.0;
-        let text_h = (room.w.min(room.h) / 10.0).clamp(120.0, 350.0);
+        let text_h = plan.units.room_text_height(room);
         w.text(
             "ROOMS",
             cx - room.w / 4.0,
@@ -375,19 +375,19 @@ pub fn write_dxf(plan: &Plan) -> Result<String, String> {
             (0.0, 0.0)
         };
         // Extension lines: from each measured point to the dimension line,
-        // overshooting 100 units past it. Skipped when the offset is 0
+        // overshooting 100 mm past it. Skipped when the offset is 0
         // (the dimension line already sits on the measured points).
         if d.offset > 0.0 {
             for ((mx, my), (ex, ey)) in [((d.x1, d.y1), da), ((d.x2, d.y2), db)] {
-                let ox = ex + (ex - mx) * 100.0 / d.offset;
-                let oy = ey + (ey - my) * 100.0 / d.offset;
+                let ox = ex + (ex - mx) * plan.units.annotation_size(100.0) / d.offset;
+                let oy = ey + (ey - my) * plan.units.annotation_size(100.0) / d.offset;
                 w.line("DIMS", mx, my, ox, oy)?;
             }
         }
         // Dimension line.
         w.line("DIMS", da.0, da.1, db.0, db.1)?;
-        // Arrow ticks: small V at each end, 150 units long, 15° off the line.
-        let arrow = 150.0f64;
+        // Arrow ticks: small V at each end, 150 mm long, 15° off the line.
+        let arrow = plan.units.annotation_size(150.0);
         let angle = 15f64.to_radians();
         let (ca, sa) = (angle.cos(), angle.sin());
         for (ex, ey, sgn) in [(da.0, da.1, 1.0), (db.0, db.1, -1.0)] {
@@ -418,9 +418,16 @@ pub fn write_dxf(plan: &Plan) -> Result<String, String> {
         };
         // Offset the label a little past the line so it does not sit on it.
         let (px, py) = (-dy, dx);
-        let lx = mx + px * 120.0;
-        let ly = my + py * 120.0;
-        w.text("DIMS", lx, ly, 180.0, rot, &label)?;
+        let lx = mx + px * plan.units.annotation_size(120.0);
+        let ly = my + py * plan.units.annotation_size(120.0);
+        w.text(
+            "DIMS",
+            lx,
+            ly,
+            plan.units.annotation_size(180.0),
+            rot,
+            &label,
+        )?;
     }
 
     w.pair("  0", "ENDSEC");

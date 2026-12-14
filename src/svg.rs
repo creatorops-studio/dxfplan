@@ -40,16 +40,57 @@ fn num(v: f64) -> String {
     if v == 0.0 {
         return "0".to_string();
     }
-    let s = format!("{v:.2}");
+    let s = format!("{v:.6}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// Render the plan as a standalone SVG document. Returns an error only
 /// for non-finite geometry (the plan must already have passed validation).
 pub fn render_svg(plan: &Plan) -> Result<String, String> {
-    let (min_x, min_y, max_x, max_y) = plan.bounds().unwrap_or((0.0, 0.0, 1000.0, 1000.0));
+    let (mut min_x, mut min_y, mut max_x, mut max_y) =
+        plan.bounds().unwrap_or((0.0, 0.0, 1000.0, 1000.0));
     // Margin so dimension lines and labels are not clipped.
-    let margin = 600.0f64;
+    let margin = plan.units.annotation_size(600.0);
+    // Plan::bounds contains the measured points, not displaced dimensions.
+    // Keep ordinary offsets unchanged, but reserve room on the affected
+    // sides for longer extension lines and arrowheads. Do not modify the
+    // plan bounds used to select which side the CAD dimension belongs on.
+    let reserve = plan.units.annotation_size(200.0);
+    for dimension in &plan.dimensions {
+        if dimension.offset <= margin - reserve {
+            continue;
+        }
+        let (a, b) = geom::dimension_line(plan, dimension);
+        for (x, y) in [a, b] {
+            min_x = min_x.min(x + margin - reserve);
+            min_y = min_y.min(y + margin - reserve);
+            max_x = max_x.max(x - margin + reserve);
+            max_y = max_y.max(y - margin + reserve);
+        }
+    }
+    // The closed point and the leaf are perpendicular radii. The arc
+    // also reaches a cardinal direction iff both dot products with it
+    // are nonnegative. Account for these interior extrema on sloped walls.
+    let padding = plan.units.annotation_size(100.0);
+    for door in &plan.doors {
+        let Some(((hx, hy), leaf, closed)) = geom::door_swing(plan, door) else {
+            continue;
+        };
+        let mut include = |x: f64, y: f64| {
+            min_x = min_x.min(x + margin - padding);
+            min_y = min_y.min(y + margin - padding);
+            max_x = max_x.max(x - margin + padding);
+            max_y = max_y.max(y - margin + padding);
+        };
+        include(leaf.0, leaf.1);
+        include(closed.0, closed.1);
+        for (ux, uy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            let dot = |p: (f64, f64)| (p.0 - hx) * ux + (p.1 - hy) * uy;
+            if dot(leaf) >= 0.0 && dot(closed) >= 0.0 {
+                include(hx + door.width * ux, hy + door.width * uy);
+            }
+        }
+    }
     let vb_x = min_x - margin;
     let vb_w = (max_x - min_x) + 2.0 * margin;
     let vb_h = (max_y - min_y) + 2.0 * margin;
@@ -57,11 +98,12 @@ pub fn render_svg(plan: &Plan) -> Result<String, String> {
     // point (max_y + margin) maps to SVG y = 0.
     let top = max_y + margin;
     let flip = |y: f64| top - y;
-    let vb_min_y = flip(max_y + margin); // always 0
+    let vb_min_y = flip(max_y + margin);
+
     // Stroke widths in plan units, proportional to the drawing so lines
     // stay visible at any plan size (a fixed 2-unit stroke is sub-pixel
     // on a 9,700-unit-wide plan rendered at 1,600 px).
-    let sw = (vb_w / 600.0).max(8.0);
+    let sw = (vb_w / 600.0).max(plan.units.annotation_size(8.0));
 
     let mut s = String::new();
     s.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -71,8 +113,8 @@ pub fn render_svg(plan: &Plan) -> Result<String, String> {
         num(vb_min_y),
         num(vb_w),
         num(vb_h),
-        num(vb_w),
-        num(vb_h),
+        num(vb_w * plan.units.mm_per_unit()),
+        num(vb_h * plan.units.mm_per_unit()),
         esc(&plan.name)
     ));
     s.push_str(&format!(
@@ -97,7 +139,7 @@ pub fn render_svg(plan: &Plan) -> Result<String, String> {
         ));
         let cx = room.x + room.w / 2.0;
         let cy = room.y + room.h / 2.0;
-        let text_h = (room.w.min(room.h) / 10.0).clamp(120.0, 350.0);
+        let text_h = plan.units.room_text_height(room);
         let area_sqm = room.w * room.h / plan.units.sq_units_per_sqm();
         s.push_str(&format!(
             "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"#374151\" text-anchor=\"middle\">{}</text>\n",
@@ -141,10 +183,8 @@ pub fn render_svg(plan: &Plan) -> Result<String, String> {
         let hinge = (wall.x1 + dx * door.offset, wall.y1 + dy * door.offset);
         if let Some((_, leaf_end, arc_end)) = geom::door_swing(plan, door) {
             // SVG arc: from arc_end (closed) to leaf_end (open), radius =
-            // width. Sweep flag: 1 for a left swing (counter-clockwise in
-            // plan space = clockwise in flipped SVG space — the arc is a
-            // quarter circle either way, so pick the flag that keeps the
-            // arc on the swing side: left swing sweeps toward +perp).
+            // width. Flipping Y reverses the parameter direction;
+            // the left swing therefore uses sweep 0, the right swing 1.
             let sweep = match door.swing {
                 Swing::Left => 0,
                 Swing::Right => 1,
@@ -211,8 +251,8 @@ pub fn render_svg(plan: &Plan) -> Result<String, String> {
         };
         if d.offset > 0.0 {
             for ((mx, my), (ex, ey)) in [((d.x1, d.y1), da), ((d.x2, d.y2), db)] {
-                let ox = ex + (ex - mx) * 100.0 / d.offset;
-                let oy = ey + (ey - my) * 100.0 / d.offset;
+                let ox = ex + (ex - mx) * plan.units.annotation_size(100.0) / d.offset;
+                let oy = ey + (ey - my) * plan.units.annotation_size(100.0) / d.offset;
                 s.push_str(&format!(
                     "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#dc2626\" stroke-width=\"{}\"/>\n",
                     num(mx),
@@ -232,7 +272,7 @@ pub fn render_svg(plan: &Plan) -> Result<String, String> {
             num(sw * 0.7)
         ));
         // Arrow ticks (same 15° V as the DXF writer).
-        let arrow = 150.0f64;
+        let arrow = plan.units.annotation_size(150.0);
         let angle = 15f64.to_radians();
         let (ca, sa) = (angle.cos(), angle.sin());
         for (ex, ey, sgn) in [(da.0, da.1, 1.0), (db.0, db.1, -1.0)] {
@@ -266,13 +306,14 @@ pub fn render_svg(plan: &Plan) -> Result<String, String> {
         // In SVG space the text rotation is negated (Y is flipped).
         let rot = -dy.atan2(dx).to_degrees();
         s.push_str(&format!(
-            "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"180\" fill=\"#dc2626\" text-anchor=\"middle\" transform=\"rotate({} {} {})\">{}</text>\n",
-            num(mx + px * 120.0),
-            num(flip(my + py * 120.0)),
+            "<text x=\"{}\" y=\"{}\" font-family=\"{}\" font-size=\"{}\" fill=\"#dc2626\" text-anchor=\"middle\" transform=\"rotate({} {} {})\">{}</text>\n",
+            num(mx + px * plan.units.annotation_size(120.0)),
+            num(flip(my + py * plan.units.annotation_size(120.0))),
             FONT_FAMILY,
+            num(plan.units.annotation_size(180.0)),
             num(rot),
-            num(mx + px * 120.0),
-            num(flip(my + py * 120.0)),
+            num(mx + px * plan.units.annotation_size(120.0)),
+            num(flip(my + py * plan.units.annotation_size(120.0))),
             esc(&label)
         ));
     }
@@ -299,6 +340,48 @@ mod tests {
         // Room names are emitted as proper text elements, not raw markup.
         assert!(svg.contains(">Living</text>"));
         assert!(svg.contains(">Bedroom</text>"));
+    }
+
+    #[test]
+    fn far_dimension_extends_only_the_affected_side() {
+        let mut plan: Plan = serde_json::from_str(
+            r#"{"name":"Test","units":"m","rooms":[{"name":"A","x":0,"y":0,"w":3,"h":4}],"dimensions":[{"x1":0,"y1":0,"x2":3,"y2":0,"offset":1.2}]}"#,
+        )
+        .unwrap();
+        let preview = render_svg(&plan).unwrap();
+        assert!(preview.contains(r#"viewBox="-0.6 0 4.2 6""#));
+        assert!(preview.contains(r#"y2="5.9""#));
+        plan.dimensions[0].offset = 0.4;
+        assert!(render_svg(&plan)
+            .unwrap()
+            .contains(r#"viewBox="-0.6 0 4.2 5.2""#));
+    }
+
+    #[test]
+    fn exterior_door_leaf_is_visible_without_expanding_inward_swing() {
+        let mut plan: Plan = serde_json::from_str(
+            r#"{"name":"Studio","units":"mm","rooms":[{"name":"Room","x":0,"y":0,"w":4000,"h":3200}],"walls":[{"x1":0,"y1":0,"x2":4000,"y2":0,"thickness":180}],"doors":[{"wall":0,"offset":1000,"width":900,"swing":"right"}]}"#,
+        )
+        .unwrap();
+        let svg = render_svg(&plan).unwrap();
+        assert!(svg.contains(r#"viewBox="-600 0 5200 4800""#));
+        plan.doors[0].swing = Swing::Left;
+        assert!(render_svg(&plan)
+            .unwrap()
+            .contains(r#"viewBox="-600 0 5200 4400""#));
+    }
+
+    #[test]
+    fn diagonal_door_includes_cardinal_extremum() {
+        // 3:4:5 diagonal, hinge 3000,4000. Arc reaches x=6000,
+        // not just x=5400 (the maximum of the two endpoint x values).
+        let plan: Plan = serde_json::from_str(
+            r#"{"name":"Diagonal","units":"mm","walls":[{"x1":0,"y1":0,"x2":4800,"y2":6400,"thickness":180}],"doors":[{"wall":0,"offset":5000,"width":3000,"swing":"right"}]}"#,
+        )
+        .unwrap();
+        assert!(render_svg(&plan)
+            .unwrap()
+            .contains(r#"viewBox="-600 0 6700 7600""#));
     }
 
     #[test]
